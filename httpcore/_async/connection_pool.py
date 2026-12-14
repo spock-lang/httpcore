@@ -250,7 +250,20 @@ class AsyncConnectionPool(AsyncRequestInterface):
                 # For any exception or cancellation we remove the request from
                 # the queue, and then re-assign requests to connections.
                 self._requests.remove(pool_request)
-                closing = self._assign_requests_to_connections()
+                closing_orphaned = []
+                if (
+                    pool_request.connection is not None
+                    and pool_request.connection in self._connections
+                    and not pool_request.connection.is_idle()
+                    and not pool_request.connection.is_closed()
+                    and not any(
+                        r.connection is pool_request.connection
+                        for r in self._requests
+                    )
+                ):
+                    self._connections.remove(pool_request.connection)
+                    closing_orphaned.append(pool_request.connection)
+                closing = closing_orphaned + self._assign_requests_to_connections()
 
             await self._close_connections(closing)
             raise exc from None
